@@ -1,0 +1,186 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Control Plane Tables ─────────────────────────────────────────────────────
+
+model Tenant {
+  id         String   @id @default(uuid())
+  name       String   @unique
+  tenantType String   @map("tenant_type") // 'shared' | 'dedicated'
+  plan       String?
+  status     String   @default("active") // 'active' | 'suspended'
+  region     String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  connection TenantConnection?
+  users      User[]
+  auditLogs  AuditLog[]
+  documents  Document[]
+
+  @@map("tenants")
+}
+
+model TenantConnection {
+  tenantId        String   @id @map("tenant_id")
+  dbMode          String   @map("db_mode") // 'shared' | 'dedicated'
+  dbHost          String?  @map("db_host")
+  dbName          String?  @map("db_name")
+  secretReference String?  @map("secret_reference")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("tenant_connections")
+}
+
+model User {
+  id           String    @id @default(uuid()) @map("user_id")
+  email        String    @unique
+  passwordHash String?   @map("password_hash")
+  role         String // RoleType
+  tenantId     String?   @map("tenant_id")
+  isInternal   Boolean   @default(false) @map("is_internal")
+  status       String    @default("active") // 'active' | 'suspended'
+  cognitoSub   String?   @unique @map("cognito_sub")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastLoginAt  DateTime? @map("last_login_at")
+
+  tenant    Tenant?    @relation(fields: [tenantId], references: [id])
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  action      String
+  tenantId    String?  @map("tenant_id")
+  actorUserId String?  @map("actor_user_id")
+  metadata    String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  actor  User?   @relation(fields: [actorUserId], references: [id])
+
+  @@map("audit_logs")
+}
+
+// ─── Regulation Library Tables ────────────────────────────────────────────────
+
+model Regulation {
+  id         String   @id @default(uuid())
+  regCode    String   @map("reg_code")
+  regName    String   @map("reg_name")
+  regVersion String   @map("reg_version")
+  status     String   @default("draft") // 'draft' | 'active'
+  sourceUrl  String?  @map("source_url")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  requirements Requirement[]
+  countries    RegulationCountry[]
+
+  @@unique([regCode, regVersion])
+  @@map("regulations")
+}
+
+model Requirement {
+  id              String   @id @default(uuid())
+  regulationId    String   @map("regulation_id")
+  autoNumber      Int      @map("auto_number")
+  reqKey          String   @unique @map("req_key")
+  sourceRef       String?  @map("source_ref")
+  title           String?
+  requirementText String   @map("requirement_text")
+  status          String   @default("active") // 'active' | 'deprecated'
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  regulation  Regulation              @relation(fields: [regulationId], references: [id], onDelete: Cascade)
+  workstreams RequirementWorkstream[]
+
+  @@unique([regulationId, autoNumber])
+  @@map("requirements")
+}
+
+model RegulationCountry {
+  id           String   @id @default(uuid())
+  regulationId String   @map("regulation_id")
+  countryCode  String   @map("country_code")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  regulation Regulation @relation(fields: [regulationId], references: [id], onDelete: Cascade)
+
+  @@unique([regulationId, countryCode])
+  @@map("regulation_countries")
+}
+
+model Workstream {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  requirementMappings RequirementWorkstream[]
+
+  @@map("workstreams")
+}
+
+model RequirementWorkstream {
+  id            String   @id @default(uuid())
+  requirementId String   @map("requirement_id")
+  workstreamId  String   @map("workstream_id")
+  mappingType   String   @map("mapping_type") // 'primary' | 'supporting'
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  requirement Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  workstream  Workstream  @relation(fields: [workstreamId], references: [id])
+
+  @@unique([requirementId, workstreamId])
+  @@map("requirement_workstreams")
+}
+
+// ─── Compliance Documents (from CSV metadata) ─────────────────────────────────
+
+model Document {
+  id               String    @id @default(uuid())
+  tenantId         String    @map("tenant_id")
+  folderName       String?   @map("folder_name")
+  folderUrl        String?   @map("folder_url")
+  fileName         String    @map("file_name")
+  fileId           String?   @map("file_id")
+  mimeType         String?   @map("mime_type")
+  docType          String?   @map("doc_type") // Evidence | Guideline | Policy | Procedure | Template
+  workstream1      String?   @map("workstream_1")
+  workstream2      String?   @map("workstream_2")
+  version          String?
+  effectiveSince   String?   @map("effective_since")
+  nextReview       String?   @map("next_review")
+  approvedBy       String?   @map("approved_by")
+  reviewedBy       String?   @map("reviewed_by")
+  responsibleTeam  String?   @map("responsible_team")
+  status           String? // 'Up-to-date' | 'Expired' | 'Urgent' | 'Missing Info' | 'Skipped (non-Design)'
+  alert            String?
+  escalationEmail  String?   @map("escalation_email")
+  lastCheckedOn    String?   @map("last_checked_on")
+  evidenceCategory String?   @map("evidence_category")
+  coverageStatus   String?   @map("coverage_status") // 'Covered' | 'Partial' | 'Gap' | 'Not Applicable'
+  analysisNotes    String?   @map("analysis_notes")
+  lastAnalyzedAt   DateTime? @map("last_analyzed_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@map("documents")
+}

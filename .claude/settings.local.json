@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm --version)",
+      "Bash(pnpm create next-app apps/web --typescript --tailwind --eslint --app --no-src-dir --import-alias \"@/*\" --no-turbopack)",
+      "Bash(pnpm add @tanstack/react-query zustand axios @odymni/shared)",
+      "Bash(pnpm add @tanstack/react-query zustand axios)",
+      "Bash(cmd.exe /c \"docker info 2>&1\")"
+    ]
+  }
+}
